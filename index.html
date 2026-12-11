@@ -111,11 +111,6 @@ button.mode span{color:var(--mu);font-weight:400;font-size:14px}
 .gain+b{margin-left:0!important}
 .gain.f{animation:gainp .9s 1.2s backwards}
 @keyframes gainp{from{opacity:0;transform:translateY(10px) scale(.6)}to{opacity:1;transform:none}}
-#ban{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;z-index:6}
-.ban{text-align:center;background:#000c;color:#fff;padding:14px 28px;border-radius:12px;animation:ban 3s 1.5s both}
-.ban b{display:block;font-size:clamp(26px,5vw,54px);line-height:1.1}
-.ban span{font-size:clamp(13px,2vw,18px);opacity:.9}
-@keyframes ban{0%{opacity:0;transform:scale(.3)}12%{opacity:1;transform:scale(1.08)}20%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:45;overflow:hidden}
 .cf{position:absolute;top:0;width:9px;height:14px;border-radius:2px;opacity:0;animation:cf 2.4s linear forwards}
 @keyframes cf{0%{opacity:1;transform:translate(0,-6vh) rotate(0)}100%{opacity:1;transform:translate(var(--dx),108vh) rotate(var(--r))}}
@@ -176,7 +171,7 @@ button.mode span{color:var(--mu);font-weight:400;font-size:14px}
 
 <section id="game" hidden>
 <div id="stage">
-<div id="left"><div id="tray"></div><div id="wrap"><div id="grid"></div><svg id="lines" viewBox="0 0 300 300" preserveAspectRatio="none"></svg><div id="marks"></div><div id="ban"></div></div></div>
+<div id="left"><div id="tray"></div><div id="wrap"><div id="grid"></div><svg id="lines" viewBox="0 0 300 300" preserveAspectRatio="none"></svg><div id="marks"></div></div></div>
 <div id="panel" class="card"></div>
 <div id="scores" class="card"></div>
 </div>
@@ -290,6 +285,7 @@ function botGuess(clue,skill){
 
 // ---------- solo ----------
 function solo2(n){
+  soloN=n;
   me.name=getName()||'You';role='solo';
   const bots=[['b1','Ada'],['b2','Bix']].slice(0,n-1),players={};
   players[me.id]={name:me.name,score:0,guess:null,locked:false,last:0,ci:0};
@@ -378,6 +374,7 @@ function hostIn(top,raw){
   if(d.t==='bye'){p.seen=0;p.gone=true;push()}
   else if(d.t==='leave'){p.left=true;p.gone=true;if(G.state==='lobby')delete P[id];push()}
   else if(d.t==='hi'){if(p.gone&&!p.left){p.gone=false;push()}}
+  else if(d.t==='stay'){p.stay=true;push()}
   else if(d.t==='lock')applyLock(id,d.guess);
   else if(d.t==='clue')applyClue(id,d.target,d.clue);
 }
@@ -409,6 +406,7 @@ function joinCode(c,resume){
     if(!got||!G)return;cmd({t:'hi'});
     
     const m=G.players&&G.players[me.id];
+    if(pend.stay&&G.state==='over'&&m&&!m.stay)cmd({t:'stay'});
     if(pend.lock&&G.phase==='guess'&&m&&!m.locked)cmd({t:'lock',guess:pend.lock});
     if(pend.clue&&G.phase==='choose'&&G.chooser===me.id)cmd({t:'clue',target:pend.clue.target,clue:pend.clue.clue});
   },2500);
@@ -420,14 +418,14 @@ function exit(m){
     if(b&&g){
       if(r==='client')b.pub(T(g.code,'c'),{id:me.id,t:'leave'});
       if(r==='host'){
-        if(g.state!=='over'){g.state='closed';g.v++;Object.keys(g.players).forEach(id=>{if(id!==me.id)b.pub(T(g.code,'p/'+id),viewFor(id),true)})}
+        if(g.state!=='over'||Object.values(g.players).some(p=>p.stay)){g.state='closed';g.v++;Object.keys(g.players).forEach(id=>{if(id!==me.id)b.pub(T(g.code,'p/'+id),viewFor(id),true)})}
         b.pub(T(g.code,'h'),'',true);
       }
     }
   }catch(e){}
   if(b)setTimeout(()=>b.stop(),800);
   try{localStorage.removeItem('hq_sess');localStorage.removeItem('hq_host')}catch(e){}
-  bus=null;G=null;role='';pend={};lastM=lastTray=lastLn='';show('menu');msg(m||'');
+  introOn=false;$('#ord').style.display='none';bus=null;G=null;role='';pend={};lastM=lastTray=lastLn='';show('menu');msg(m||'');
 }
 function leave(){if(view==='mp')stopList();exit('')}
 setInterval(()=>{
@@ -437,6 +435,15 @@ setInterval(()=>{
 },1000);
 try{localStorage.removeItem('hq_sess');localStorage.removeItem('hq_host')}catch(e){}
 addEventListener('pagehide',e=>{if(!e.persisted&&role&&role!=='solo')exit('')});
+let soloN=2;
+function playAgain(){solo2(soloN)}
+function stay(){pend.stay=true;cmd({t:'stay'});draw()}
+function toLobby(){
+  const g=G;
+  Object.keys(g.players).forEach(id=>{const p=g.players[id];if(p.gone&&id!==me.id)delete g.players[id];else Object.assign(p,{score:0,guess:null,locked:false,last:0,stay:false})});
+  delete g.order;Object.assign(g,{state:'lobby',gid:rid(),round:0,chooser:null,phase:null,target:null,clue:''});
+  lastKey='';lastPk='';lastM=lastTray=lastLn='';push();
+}
 function ask(text,yes){
   const d=$('#dlg');d.innerHTML='<div class="card center"><p>'+text+'</p><button id="dy">Leave</button><button class="alt" id="dn">Stay</button></div>';d.style.display='flex';
   $('#dy').onclick=()=>{d.style.display='none';yes()};$('#dn').onclick=()=>{d.style.display='none'};
@@ -447,15 +454,9 @@ function goHome(){
 }
 
 // ---------- results ceremony and turn-order draw ----------
-let ordShown='',revealAt=0;
+let ordShown='',revealAt=0,introOn=false;
 setInterval(()=>{const e=$('#cdt');if(e&&revealAt)e.textContent=Math.max(0,Math.ceil(7-(Date.now()-revealAt)/1000))},250);
 const cname=t=>clueFor(t).replace('-ish','');
-function banner(g,bestId,bestPts){
-  const P=g.players;let t,sub;
-  if(!bestId){t='Nobody found it';sub='It was '+cname(g.target)}
-  else{t=bestPts>=95?'Bullseye!':bestPts>=80?'So close!':bestPts>=55?'Getting warm':bestPts>=25?'Not quite':'Way off';sub=P[bestId].name+' was closest. It was '+cname(g.target)}
-  $('#ban').innerHTML='<div class="ban"><b>'+esc(t)+'</b><span>'+esc(sub)+'</span></div>';
-}
 function confetti(){
   const cols=[...COL,'#fff','#f2c200'];let h='';
   for(let i=0;i<60;i++)h+='<i class="cf" style="left:'+(Math.random()*100).toFixed(1)+'%;background:'+cols[i%cols.length]+';--dx:'+Math.round(Math.random()*200-100)+'px;--r:'+Math.round(Math.random()*720)+'deg;animation-delay:'+(1.2+Math.random()*.7).toFixed(2)+'s;animation-duration:'+(1.8+Math.random()*1.4).toFixed(2)+'s"></i>';
@@ -469,13 +470,13 @@ function cu(){
 }
 function orderIntro(){
   const g=G,ids=g.order,names=ids.map(i=>g.players[i].name),d=$('#ord');
-  d.style.display='flex';d.innerHTML='<div class="card center" style="min-width:min(340px,90vw)"><div class="hd">Turn order</div><div class="clue" id="otitle">Drawing the order…</div><div id="oslots"></div></div>';
+  introOn=true;d.style.display='flex';d.innerHTML='<div class="card center" style="min-width:min(340px,90vw)"><div class="hd">Turn order</div><div class="clue" id="otitle">Drawing the order…</div><div id="oslots"></div></div>';
   const box=$('#oslots'),slots=ids.map((id,k)=>{const e=document.createElement('div');e.className='slot';e.innerHTML='<span class="no">'+(k+1)+'</span><span class="nm"></span>';box.appendChild(e);return {e,nm:e.children[1],done:false}});
   const spin=setInterval(()=>slots.forEach(s=>{if(!s.done)s.nm.textContent=names[Math.floor(Math.random()*names.length)]}),70);
   slots.forEach((s,k)=>setTimeout(()=>{s.done=true;s.nm.textContent=names[k];s.e.classList.add('lock')},1300+k*650));
   const end=1300+ids.length*650;
   setTimeout(()=>{clearInterval(spin);$('#otitle').textContent=names[0]+' chooses first'},end+150);
-  setTimeout(()=>{d.style.display='none'},end+1800);
+  setTimeout(()=>{d.style.display='none';if(introOn){introOn=false;if(G)draw()}},end+1800);
 }
 
 // ---------- rendering ----------
@@ -520,7 +521,7 @@ function drawGame(){
   if(ln!==lastLn){lastLn=ln;$('#lines').innerHTML=ln}
   $('#stage').classList.toggle('over',over);
   $('#scores').innerHTML='<div class="hd">Scores</div>'+g.order.map(i=>'<div class="row"><span class="chip" style="background:'+COL[idx(i)]+'"></span>'+nm(i)+(i===ch&&!over?' <span class="mu">chooser</span>':'')+(ph==='guess'&&i!==ch&&P[i].locked?' <span class="ok">locked</span>':'')+(P[i].gone?' <span class="mu">left</span>':'')+(ph==='reveal'&&P[i].last>0?'<span class="gain'+(fresh?' f':'')+'">+'+P[i].last+'</span>':'')+'<b>'+P[i].score+'</b></div>').join('');
-  $('#left').style.display=over?'none':'';
+  $('#left').style.display=(over||introOn)?'none':'';
   // tray: clue while guessing, flown-up tiles at reveal
   let tr='';
   if(!over){
@@ -534,8 +535,7 @@ function drawGame(){
   if(tr!==lastTray){lastTray=tr;$('#tray').innerHTML=tr;if(ph==='reveal'&&!over)fly()}
   const pk=g.round+ph+g.state;if(pk!==lastPk){lastPk=pk;const pn=$('#panel');pn.classList.remove('enter');void pn.offsetWidth;pn.classList.add('enter');setTimeout(()=>pn.classList.remove('enter'),1000)}
   if(fresh){
-    $('#ban').innerHTML='';
-    if(ph==='reveal'&&!over){revealAt=Date.now();banner(g,bestId,bestPts);if(bestPts>=90)confetti()}
+    if(ph==='reveal'&&!over){revealAt=Date.now();if(bestPts>=90)confetti()}
     if(over)confetti();
   }
   const sb='<div class="sbd">'+g.order.map(i=>'<span><i class="chip" style="background:'+COL[idx(i)]+'"></i>'+nm(i)+' <b>'+P[i].score+'</b>'+(P[i].gone?' <span class="mu">(left)</span>':'')+(ph==='guess'&&i!==ch&&P[i].locked?' <span class="ok">locked</span>':'')+'</span>').join('')+'</div>';
@@ -543,8 +543,10 @@ function drawGame(){
   if(over){
     const rk=g.order.slice().sort((a,b)=>P[b].score-P[a].score),top=P[rk[0]].score;
     h='<div class="hd">Game over</div><div class="clue">'+rk.filter(i=>P[i].score===top).map(nm).join(' & ')+' wins!</div><div class="resw">'
-     +rk.map((i,k)=>'<div class="rr'+(fresh?' fr':'')+'" style="--k:'+k+';--c:'+COL[idx(i)]+'"><span class="nmx"><i class="chip" style="background:'+COL[idx(i)]+'"></i>'+(k+1)+'. '+nm(i)+(P[i].score===top?' <span class="badge">Winner</span>':'')+'</span><b'+(fresh?' class="cu" data-to="'+P[i].score+'"':'')+'>'+P[i].score+'</b><div class="bar"><i style="--w:'+(top>0?Math.max(2,Math.round(P[i].score/top*100)):2)+'%"></i></div></div>').join('')
-     +'</div><button class="wide" onclick="leave()">Back to menu</button>';
+     +rk.map((i,k)=>'<div class="rr'+(fresh?' fr':'')+'" style="--k:'+k+';--c:'+COL[idx(i)]+'"><span class="nmx"><i class="chip" style="background:'+COL[idx(i)]+'"></i>'+(k+1)+'. '+nm(i)+(P[i].score===top?' <span class="badge">Winner</span>':'')+(P[i].stay&&role!=='solo'?' <span class="ok">staying</span>':'')+'</span><b'+(fresh?' class="cu" data-to="'+P[i].score+'"':'')+'>'+P[i].score+'</b><div class="bar"><i style="--w:'+(top>0?Math.max(2,Math.round(P[i].score/top*100)):2)+'%"></i></div></div>').join('')
+     +'</div>'+(role==='solo'?'<button class="wide" onclick="playAgain()">Play again</button><button class="wide alt" onclick="leave()">Leave</button>'
+       :host?'<button class="wide" onclick="toLobby()">Stay in lobby ('+g.order.filter(i=>P[i].stay||i===me.id).length+' staying)</button><button class="wide alt" onclick="leave()">Leave</button>'
+       :(mine.stay?'<p class="ok" style="margin:8px 0 4px"><b>You’re staying.</b> Waiting for the host to open the lobby…</p>':'<button class="wide" onclick="stay()">Stay in lobby</button>')+'<button class="wide alt" onclick="leave()">Leave</button>');
   }else{
     h='<div class="hd">Round '+g.round+' of '+g.total+' · chooser: '+nm(ch)+'</div>';
     if(ph==='choose'){
