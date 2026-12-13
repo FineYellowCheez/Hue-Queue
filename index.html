@@ -192,7 +192,7 @@ button.mode span{color:var(--mu);font-weight:400;font-size:14px}
 </section>
 </main>
 <script>
-const N=44,K=300/N,$=s=>document.querySelector(s),BASE=['#e5383b','#1d6fe0','#1f9d55','#b13bd1','#e08a00','#0aa7b5','#e84393','#8a4b08'],COL=Array.from({length:40},(_,i)=>i<8?BASE[i]:'hsl('+Math.round((i*137.508)%360)+' '+(60+(i%4)*9)+'% '+(40+(i%3)*9)+'%)');
+const CHOOSE_MS=65000,GUESS_MS=80000,N=44,K=300/N,$=s=>document.querySelector(s),BASE=['#e5383b','#1d6fe0','#1f9d55','#b13bd1','#e08a00','#0aa7b5','#e84393','#8a4b08'],COL=Array.from({length:40},(_,i)=>i<8?BASE[i]:'hsl('+Math.round((i*137.508)%360)+' '+(60+(i%4)*9)+'% '+(40+(i%3)*9)+'%)');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const rid=()=>Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,8),tag=n=>(n||'???').trim().slice(0,3).toUpperCase();
@@ -265,7 +265,7 @@ function mergeSecret(){
   return true;
 }
 function applyLock(id,g){const p=G.players[id];if(!p||p.locked||G.phase!=='guess'||id===G.chooser||!Array.isArray(g)||g.length!==2)return;p.guess=[clamp(g[0]),clamp(g[1])];p.locked=true;push()}
-function applyClue(id,t,cl){cl=String(cl||'').trim();const w=words(cl);if(G.phase!=='choose'||id!==G.chooser||!w||w>6||!Array.isArray(t)||t.length!==2)return;G.target=[clamp(t[0]),clamp(t[1])];G.clue=cl.slice(0,70);G.phase='guess';G.note='';G.endAt=Date.now()+60000;push()}
+function applyClue(id,t,cl){cl=String(cl||'').trim();const w=words(cl);if(G.phase!=='choose'||id!==G.chooser||!w||w>6||!Array.isArray(t)||t.length!==2)return;G.target=[clamp(t[0]),clamp(t[1])];G.clue=cl.slice(0,70);G.phase='guess';G.note='';G.endAt=Date.now()+GUESS_MS;push()}
 function submitClue(){if(!sel||words(clueText)<1||words(clueText)>6)return;if(role==='client'){pend.clue={target:sel,clue:clueText.trim()};cmd({t:'clue',target:sel,clue:clueText.trim()})}else applyClue(me.id,sel,clueText)}
 function lock(){if(!sel)return;if(role==='client'){pend.lock=sel;cmd({t:'lock',guess:sel})}else applyLock(me.id,sel)}
 function finish(){
@@ -281,11 +281,11 @@ function next(note){
   while(r<=g.total&&g.players[g.order[(r-1)%g.order.length]].gone)r++;
   if(r>g.total||g.order.filter(i=>!g.players[i].gone).length<2){g.state='over';push();return}
   g.order.forEach(i=>{Object.assign(g.players[i],{guess:null,locked:false,last:0})});
-  Object.assign(g,{round:r,chooser:g.order[(r-1)%g.order.length],phase:'choose',target:null,clue:'',endAt:Date.now()+45000,note:note||''});push();
+  Object.assign(g,{round:r,chooser:g.order[(r-1)%g.order.length],phase:'choose',target:null,clue:'',endAt:Date.now()+CHOOSE_MS,note:note||''});push();
 }
 function start(){
   const ids=shuffle(Object.keys(G.players));if(ids.length<2)return;
-  Object.assign(G,{state:'play',order:ids,round:1,total:ids.length<=4?ids.length*2:Math.min(ids.length,10),chooser:ids[0],phase:'choose',target:null,clue:'',note:'',endAt:Date.now()+introMs(ids.length)+45000});
+  Object.assign(G,{state:'play',order:ids,round:1,total:ids.length<=4?ids.length*2:Math.min(ids.length,10),chooser:ids[0],phase:'choose',target:null,clue:'',note:'',endAt:Date.now()+introMs(ids.length)+CHOOSE_MS});
   lastKey='';sched={};lastPriv={};push();
 }
 function tick(){
@@ -342,7 +342,7 @@ function solo2(n){
   players[me.id]={name:me.name,score:0,guess:null,locked:false,last:0,ci:0};
   bots.forEach((b,k)=>players[b[0]]={name:b[1],score:0,guess:null,locked:false,last:0,bot:true,ci:k+1});
   const order=shuffle([me.id,...bots.map(b=>b[0])]);
-  G={state:'play',gid:rid(),note:'',endAt:Date.now()+introMs(order.length)+45000,order,round:1,total:order.length*2,chooser:order[0],phase:'choose',target:null,clue:'',host:me.id,players};
+  G={state:'play',gid:rid(),note:'',endAt:Date.now()+introMs(order.length)+CHOOSE_MS,order,round:1,total:order.length*2,chooser:order[0],phase:'choose',target:null,clue:'',host:me.id,players};
   lastKey='';sched={};scoring='';draw();
 }
 
@@ -502,7 +502,7 @@ function takeover(){
   const g=JSON.parse(JSON.stringify(G)),c=g.code,ob=bus;
   const op=g.players[g.host];if(op){op.gone=true;op.left=true}
   Object.values(g.players).forEach(p=>p.seen=Date.now());
-  Object.assign(g,{host:me.id,hostName:me.name,epoch:(g.epoch||0)+1,v:(g.v||0)+1,endAt:endLocal||Date.now()+45000});
+  Object.assign(g,{host:me.id,hostName:me.name,epoch:(g.epoch||0)+1,v:(g.v||0)+1,endAt:endLocal||Date.now()+CHOOSE_MS});
   delete g.hostGone;delete g.rem;
   clearInterval(pingT);clearInterval(joinT);clearInterval(watchT);
   setTimeout(()=>{try{ob&&ob.stop()}catch(e){}},300);
@@ -551,6 +551,10 @@ function toLobby(){
   delete g.order;delete g.endAt;Object.assign(g,{state:'lobby',gid:rid(),round:0,chooser:null,phase:null,target:null,clue:''});
   lastKey='';lastPk='';lastPriv={};lastM=lastTray=lastLn='';push();
 }
+addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||(e.target&&(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON')))return;
+  if(G&&G.state==='play'&&G.phase==='guess'&&G.chooser!==me.id&&sel&&!(G.players[me.id]||{}).locked&&!introOn)lock();
+});
 function ask(text,yes){
   const d=$('#dlg');d.innerHTML='<div class="card center"><p>'+text+'</p><button id="dy">Leave</button><button class="alt" id="dn">Stay</button></div>';d.style.display='flex';
   $('#dy').onclick=()=>{d.style.display='none';yes()};$('#dn').onclick=()=>{d.style.display='none'};
@@ -561,7 +565,7 @@ function goHome(){
 }
 
 // ---------- results ceremony and turn-order draw ----------
-let ordShown='',revealAt=0,introOn=false,endLocal=0,durMs=45000,autoKey='',gridHidden=false;
+let ordShown='',revealAt=0,introOn=false,endLocal=0,durMs=CHOOSE_MS,autoKey='',gridHidden=false;
 const introPer=n=>Math.min(500,2600/Math.min(n,8)),introMs=n=>Math.min(5000,600+Math.min(n,8)*introPer(n)+1500);
 setInterval(()=>{const e=$('#cdt');if(e&&revealAt)e.textContent=Math.max(0,Math.ceil(7-(Date.now()-revealAt)/1000))},250);
 const cname=t=>clueFor(t).replace('-ish','');
@@ -630,7 +634,7 @@ function drawGame(){
   const k=g.round+'';if(k!==lastKey){lastKey=k;sel=null;clueText='';pend={}}
   const idx=id=>(P[id]&&P[id].ci)||0,nm=id=>'<span class="nmt">'+esc((P[id]||{}).name||'?')+'</span>';
   const guessers=g.order.filter(i=>i!==ch&&!P[i].gone),nl=guessers.filter(i=>P[i].locked).length;
-  if(role!=='client')endLocal=g.endAt||0;durMs=ph==='guess'?60000:45000;
+  if(role!=='client')endLocal=g.endAt||0;durMs=ph==='guess'?GUESS_MS:CHOOSE_MS;
   $('#hidebtn').style.display=g.state==='play'?'':'none';$('#cover').style.display=(gridHidden&&g.state==='play')?'block':'none';
   const fresh=(g.round+ph+g.state)!==lastPk;
   let bestId=null,bestPts=0;if(ph==='reveal'&&!over)guessers.forEach(i=>{if(P[i].last>bestPts){bestPts=P[i].last;bestId=i}});
@@ -681,7 +685,7 @@ function drawGame(){
   }else{
     h='<div class="hd">Round '+g.round+' of '+g.total+' · chooser: '+nm(ch)+'</div>'+(ph==='choose'&&g.note?'<p class="warn" style="margin:2px 0">'+esc(g.note)+'. Round skipped.</p>':'');
     if(ph==='choose'){
-      if(isCh)h+='<p>Tap a tile to pick it secretly (a ring marks it), then describe it in 6 words or fewer.</p><input id="cl" maxlength="70" placeholder="e.g. Sleepy lavender at dusk" oninput="clueText=this.value;upd()"><div id="wc" class="mu"></div><button class="wide" id="sb" onclick="submitClue()">Lock in clue</button>';
+      if(isCh)h+='<p>Tap a tile to pick it secretly (a ring marks it), then describe it in 6 words or fewer.</p><input id="cl" maxlength="70" placeholder="e.g. Sleepy lavender at dusk" oninput="clueText=this.value;upd()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();submitClue()}"><div id="wc" class="mu"></div><button class="wide" id="sb" onclick="submitClue()">Lock in clue</button>';
       else h+='<p>'+nm(ch)+' is picking a color…</p>';
       h+=sb;
     }else if(ph==='guess'){
