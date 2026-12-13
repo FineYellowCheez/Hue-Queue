@@ -200,7 +200,10 @@ const words=s=>s.trim().split(/\s+/).filter(Boolean).length,clamp=v=>Math.max(0,
 // lightness runs white -> pale -> vivid (about 45% down) -> dark -> black, eased so both ends blend in smoothly
 const ez=x=>.5*(x*x*(3-2*x)+x),Lof=r=>{const t=r/(N-1);return t<=.45?100-45*ez(t/.45):55-55*ez((t-.45)/.55)},LR=Array.from({length:N},(_,r)=>Lof(r));
 const rowForL=L=>{let b=0;LR.forEach((v,r)=>{if(Math.abs(v-L)<Math.abs(LR[b]-L))b=r});return b};
-const col=(r,c)=>r===0?'#fff':'hsl('+(c*360/N).toFixed(1)+' 90% '+LR[r].toFixed(1)+'%)';
+// only the four corners are pure white / pure black; the top and bottom edges are very light / very dark colors
+const edgeW=c=>Math.pow(Math.abs(2*c/(N-1)-1),4);
+const Lat=(r,c)=>{const w=edgeW(c),top=96+4*w,bot=4-4*w;return bot+(LR[r]/100)*(top-bot)};
+const col=(r,c)=>'hsl('+(c*360/N).toFixed(1)+' 90% '+Lat(r,c).toFixed(1)+'%)';
 let role='',G=null,me={id:rid(),name:''},sel=null,lastKey='',lastPk='',lastM='',lastLn='',lastTray='',sched={},scoring='',clueText='',view='menu';
 const HOSTSILENT=15000,HOSTRANK=5000;
 let watchT=null,upSince=0,holdUntil=0,flashMsg='',flashUntil=0,revealMarks=[],tipT=null,netT=null,lastPriv={},secret=null,bus=null,hbT=null,pingT=null,joinT=null,listBus=null,listMap={},listT=null,lastIn=0,pend={};
@@ -305,7 +308,7 @@ function tick(){
   }
 }
 const HN=[[0,'red'],[20,'orange'],[45,'golden yellow'],[70,'lime'],[100,'leafy green'],[150,'mint green'],[175,'teal'],[195,'cyan'],[220,'sky blue'],[250,'royal blue'],[270,'violet'],[290,'purple'],[315,'magenta'],[340,'pink']];
-function clueFor(t){if(t[0]===0)return 'Plain white';const h=t[1]*360/N,L=LR[t[0]],n=HN.filter(x=>x[0]<=h).pop()[1];return(L>=77?'Pale':L>=61?'Light':L>=40?'Medium':L>=25?'Deep':L>=10?'Very dark':'Nearly black')+' '+n+'-ish'}
+function clueFor(t){const L=Lat(t[0],t[1]);if(L>=99.5)return 'Plain white';if(L<=.5)return 'Pure black';const h=t[1]*360/N,n=HN.filter(x=>x[0]<=h).pop()[1];return(L>=77?'Pale':L>=61?'Light':L>=40?'Medium':L>=25?'Deep':L>=10?'Very dark':'Nearly black')+' '+n+'-ish'}
 
 // Bots read the clue: they look for color words and shade words, then guess from those alone (never from the target).
 const KW={red:[2,354],crimson:[350],scarlet:[3],tomato:[5],cherry:[354],blood:[355],fire:[10],ruby:[350],brick:{h:[8],r:17},apple:[2],strawberry:[355],lava:[8],
@@ -324,7 +327,8 @@ function botGuess(clue,skill){
     for(const k in KW)if(w.startsWith(k)&&w.length<=k.length+4){const v=KW[k],o=Array.isArray(v)?{h:v}:v;hs.push(o.h[Math.floor(Math.random()*o.h.length)]);if(o.r!==undefined)rs.push(o.r);break}
     for(const k in SH)if(w.startsWith(k)&&w.length<=k.length+3){rs.push(SH[k]);break}
   });
-  let c=Math.random()*(N-1);if(!hs.length&&!rs.length&&toks.some(w=>w==='white'))return [0,clamp(Math.random()*(N-1))];
+  let c=Math.random()*(N-1);
+  if(!hs.length&&toks.some(w=>w==='white'||w==='black')){const wh=toks.includes('white')&&!toks.includes('black'),edge=Math.random()<.5?Math.abs(gauss())*.7:N-1-Math.abs(gauss())*.7;return [clamp(wh?Math.abs(gauss())*.5:N-1-Math.abs(gauss())*.5),clamp(edge)]}
   if(hs.length){const x=hs.reduce((a,h)=>a+Math.cos(h*Math.PI/180),0),y=hs.reduce((a,h)=>a+Math.sin(h*Math.PI/180),0);let h=Math.atan2(y,x)*180/Math.PI;if(h<0)h+=360;c=h*N/360+gauss()*skill*N/30}
   const r=rs.length?rs.reduce((a,b)=>a+b,0)/rs.length+gauss()*1.6*skill:13+gauss()*3.5;
   return [rowForL(90-2.6*r),clamp(c)];
